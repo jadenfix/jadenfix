@@ -6,7 +6,7 @@ goal and lights the orbit as brightly as the real path. Pass two: branch-aware
 credit scores each step as it happens (the paper's ALFWorld signals: arrive +0.5,
 inventory change +1.0, repeated "Nothing happens." -1.0) and the orbit goes red.
 
-usage: constellation.py OUT.webp [--preview SECONDS]
+usage: constellation.py OUT.webp [--theme night|paper] [--preview SECONDS]
 """
 import math
 import sys
@@ -17,21 +17,43 @@ from scipy.ndimage import gaussian_filter
 
 OUT = sys.argv[1]
 PREVIEW = float(sys.argv[sys.argv.index("--preview") + 1]) if "--preview" in sys.argv else None
+THEME = sys.argv[sys.argv.index("--theme") + 1] if "--theme" in sys.argv else "night"
 
 W, H = 1280, 420
 S = 2
 FPS = 20
 DUR = 16.0
 
-BG = (6, 8, 12)
-HAIR = (30, 36, 46)
-TXT = (232, 235, 240)
-MUTE = (128, 136, 148)
-FAINT = (70, 77, 88)
-GOLD = (236, 204, 140)
-WARM = (255, 214, 170)
-RED = (236, 92, 82)
-WHITE = (255, 248, 240)
+# Two sheets of the same figure, to sit with the paintings on the profile: ink
+# and wash on paper for a light page, lantern light on the night sky for a dark
+# one. On paper, light becomes ink: the glow layer is multiplied in, not added.
+PAPER = THEME == "paper"
+if PAPER:
+    BG = (248, 241, 228)
+    HAIR = (214, 203, 184)
+    TXT = (30, 37, 40)
+    MUTE = (93, 102, 100)
+    FAINT = (150, 150, 138)
+    GOLD = (176, 120, 30)   # outcome-only credit: ochre, laid on everything alike
+    WARM = (31, 93, 99)     # credit that was earned: lake water
+    RED = (173, 58, 27)     # the red of the gate
+    WHITE = (30, 37, 40)    # stars and the agent, in ink
+    HALO = (120, 150, 170)
+    SPECK = (150, 138, 118)
+    GLOW_BASE = (255, 255, 255)
+else:
+    BG = (10, 17, 36)
+    HAIR = (38, 48, 76)
+    TXT = (228, 221, 206)
+    MUTE = (156, 158, 172)
+    FAINT = (96, 102, 126)
+    GOLD = (236, 204, 140)
+    WARM = (255, 206, 150)  # lantern light
+    RED = (236, 100, 78)
+    WHITE = (255, 248, 240)
+    HALO = (200, 215, 255)
+    SPECK = (200, 210, 230)
+    GLOW_BASE = (0, 0, 0)
 
 FD = "/System/Library/Fonts/"
 F = lambda n, s, i=0: ImageFont.truetype(FD + n, int(s * S), index=i)
@@ -101,6 +123,14 @@ def mix(c, k):
     return tuple(int(BG[i] + (c[i] - BG[i]) * k) for i in range(3))
 
 
+def gmix(c, k):
+    """a colour on the glow layer: light on the night sheet, ink on the paper one"""
+    if not PAPER:
+        return mix(c, k)
+    k = min(max(k, 0.0), 1.0)
+    return tuple(int(255 + (c[i] - 255) * k) for i in range(3))
+
+
 def tracked(d, xy, txt, fnt, fill, track):
     x, y = xy
     for ch in txt:
@@ -110,7 +140,7 @@ def tracked(d, xy, txt, fnt, fill, track):
 
 def frame(t):
     base = Image.new("RGB", (W * S, H * S), BG)
-    glow = Image.new("RGB", (W * S, H * S), (0, 0, 0))
+    glow = Image.new("RGB", (W * S, H * S), GLOW_BASE)
     db, dg = ImageDraw.Draw(base), ImageDraw.Draw(glow)
     sc = lambda pts: [(float(x) * S, float(y) * S) for x, y in pts]
     master = ease(t / 0.8) * (1 - ease((t - FADE_OUT) / 0.7))
@@ -119,7 +149,7 @@ def frame(t):
     for x, y, m, cyc, ph in bg_stars:
         k = m * (0.75 + 0.25 * math.sin(2 * math.pi * cyc * t / DUR + ph))
         r = 0.9 * S
-        db.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=mix((200, 210, 230), k))
+        db.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=mix(SPECK, k))
 
     pass_b = t >= B_START
     run0, sl = (B_RUN, B_SEG) if pass_b else (A_RUN, A_SEG)
@@ -153,7 +183,7 @@ def frame(t):
         col, s, _ = lit[i]
         s *= master * (1 - ease((t - B_START + 0.5) / 0.5)) if not pass_b else master
         db.line(sc(path), fill=mix(col, 0.9 * s), width=int(1.5 * S))
-        dg.line(sc(path), fill=mix(col, 0.55 * s), width=4 * S)
+        dg.line(sc(path), fill=gmix(col, 0.55 * s), width=4 * S)
 
     # credit drifting back along the lines in pass one
     if not pass_b and A_SW0 <= t <= B_START - 0.5:
@@ -164,7 +194,7 @@ def frame(t):
                 u = 1 - ((t * 0.55 + p / 3 + i * 0.17) % 1.0)
                 x, y = at(path, u)
                 r = 1.6 * S
-                dg.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=mix(GOLD, lit[i][1] * master * (1 - ease((t - B_START + 0.5) / 0.5))))
+                dg.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=gmix(GOLD, lit[i][1] * master * (1 - ease((t - B_START + 0.5) / 0.5))))
 
     # value labels
     for i in range(6):
@@ -184,7 +214,7 @@ def frame(t):
         r = (2.4 + 0.8 * v) * S
         db.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=mix(WHITE, core * master))
         rg = (7 + 5 * v) * S
-        dg.ellipse([x * S - rg, y * S - rg, x * S + rg, y * S + rg], fill=mix((200, 215, 255), (0.25 + 0.35 * v) * master))
+        dg.ellipse([x * S - rg, y * S - rg, x * S + rg, y * S + rg], fill=gmix(HALO, (0.25 + 0.35 * v) * master))
         db.text((x * S, (y + 22) * S), nm, font=f_lab, fill=mix(MUTE if not v else TXT, master * (0.8 + 0.2 * v)), anchor="ma")
 
     # goal pulse
@@ -193,7 +223,7 @@ def frame(t):
         q = (t - g0) / 1.2
         x, y = P[4]
         r = (6 + 44 * ease(q)) * S
-        dg.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], outline=mix(WARM if pass_b else GOLD, (1 - q) * 0.8 * master), width=S)
+        dg.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], outline=gmix(WARM if pass_b else GOLD, (1 - q) * 0.8 * master), width=S)
 
     # agent
     if 0 <= cur < 6:
@@ -202,12 +232,12 @@ def frame(t):
         tail = [at(path, max(0.0, u - d)) for d in np.linspace(0, 0.22, 16)]
         for j in range(len(tail) - 1):
             a = 1 - j / len(tail)
-            dg.line(sc([tail[j], tail[j + 1]]), fill=mix(WHITE, 0.7 * a * master), width=int(2.5 * S))
+            dg.line(sc([tail[j], tail[j + 1]]), fill=gmix(WHITE, 0.7 * a * master), width=int(2.5 * S))
         x, y = tail[0]
         r = 3.2 * S
         db.ellipse([x * S - r, y * S - r, x * S + r, y * S + r], fill=mix(WHITE, master))
         rg = 12 * S
-        dg.ellipse([x * S - rg, y * S - rg, x * S + rg, y * S + rg], fill=mix(WHITE, 0.55 * master))
+        dg.ellipse([x * S - rg, y * S - rg, x * S + rg, y * S + rg], fill=gmix(WHITE, 0.55 * master))
 
     # caption
     tracked(db, (60 * S, 46 * S), "FIG. 1  ·  LOOP-ACTION BIAS", f_tiny, mix(FAINT, master), 2.4)
@@ -237,8 +267,14 @@ def frame(t):
 
     b = np.asarray(base.resize((W, H), Image.LANCZOS), np.float32) / 255
     g = np.asarray(glow.resize((W, H), Image.LANCZOS), np.float32) / 255
-    bloom = gaussian_filter(g, (2, 2, 0)) * 0.8 + gaussian_filter(g, (8, 8, 0)) * 0.6 + gaussian_filter(g, (22, 22, 0)) * 0.3
-    out = 1 - (1 - b) * (1 - np.clip(bloom, 0, 1))
+    if PAPER:
+        # ink bleeding into the sheet: the wash is multiplied in
+        d = 1 - g
+        bleed = gaussian_filter(d, (2, 2, 0)) * 0.8 + gaussian_filter(d, (8, 8, 0)) * 0.5 + gaussian_filter(d, (22, 22, 0)) * 0.25
+        out = b * (1 - np.clip(bleed, 0, 1))
+    else:
+        bloom = gaussian_filter(g, (2, 2, 0)) * 0.8 + gaussian_filter(g, (8, 8, 0)) * 0.6 + gaussian_filter(g, (22, 22, 0)) * 0.3
+        out = 1 - (1 - b) * (1 - np.clip(bloom, 0, 1))
     return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8))
 
 
